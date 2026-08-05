@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Hospital Emergency Dashboard</title>
+    <!-- Include SockJS and STOMP -->
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    
+    <!-- Include Leaflet CSS and JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background-color: #f4f4f9; display: flex; gap: 20px; }
+        .dashboard { flex: 1; max-width: 500px; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .map-container { flex: 2; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        #map { height: 600px; width: 100%; border-radius: 8px; }
+        h1 { color: #d32f2f; }
+        #notifications { margin-top: 20px; }
+        .notification { background: #e3f2fd; padding: 15px; margin-bottom: 10px; border-left: 5px solid #2196f3; border-radius: 4px; animation: fadeIn 0.5s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <h1>🏥 Live Emergency Dashboard</h1>
+        <p>Waiting for donors to accept your requests...</p>
+        
+        <div>
+            <label for="hospitalId">Your Hospital ID:</label>
+            <input type="number" id="hospitalId" value="1">
+            <button onclick="connect()">Connect</button>
+        </div>
+        <p id="status" style="color: gray;">Status: Disconnected</p>
+
+        <div id="notifications">
+            <!-- Notifications will appear here -->
+        </div>
+    </div>
+
+    <div class="map-container">
+        <h2 style="margin-top: 0;">Live Tracking Map</h2>
+        <div id="map"></div>
+    </div>
+
+    <script>
+        var stompClient = null;
+        var map = null;
+        var hospitalMarker = null;
+        var donorMarkers = {}; // Stores markers by donorId
+
+        // Initialize Map
+        function initMap() {
+            // Default center of the world until hospital connects
+            map = L.map('map').setView([20, 0], 2);
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+        }
+
+        function setHospitalLocation(lat, lng) {
+            map.setView([lat, lng], 13);
+            if (hospitalMarker) {
+                hospitalMarker.setLatLng([lat, lng]);
+            } else {
+                // Draw Hospital as a large Red Circle so it cannot be hidden by blue pins
+                hospitalMarker = L.circleMarker([lat, lng], {
+                    color: 'red',
+                    fillColor: '#f03',
+                    fillOpacity: 0.8,
+                    radius: 12,
+                    weight: 3
+                }).addTo(map).bindPopup("<b>Your Hospital</b>");
+            }
+        }
+
+        function connect() {
+            var hospitalId = document.getElementById('hospitalId').value;
+            
+            // First, fetch the hospital's dynamic location
+            fetch('http://localhost:8082/api/hospital/' + hospitalId)
+                .then(response => response.json())
+                .then(data => {
+                    setHospitalLocation(data.latitude, data.longitude);
+                    connectWebSocket(hospitalId);
+                })
+                .catch(error => {
+                    console.error('Error fetching hospital location:', error);
+                    // Fallback to New York if error
+                    setHospitalLocation(40.7128, -74.0060);
+                    connectWebSocket(hospitalId);
+                });
+        }
+
+        function connectWebSocket(hospitalId) {
+            var socket = new SockJS('http://localhost:8082/ws');
+            stompClient = Stomp.over(socket);
+            
+            stompClient.connect({}, function (frame) {
+                document.getElementById('status').innerText = 'Status: Connected! Listening for Hospital ID ' + hospitalId;
+                document.getElementById('status').style.color = 'green';
+                
+                // Subscribe to notifications
+                stompClient.subscribe('/topic/hospitals/' + hospitalId, function (message) {
+                    showNotification(JSON.parse(message.body));
+                });
+
+                // Subscribe to LIVE TRACKING topic
+                stompClient.subscribe('/topic/hospitals/' + hospitalId + '/tracking', function (message) {
+                    updateDonorLocation(JSON.parse(message.body));
+                });
+            }, function(error) {
+                document.getElementById('status').innerText = 'Status: Error connecting. Make sure backend is running!';
+                document.getElementById('status').style.color = 'red';
+            });
+        }
+
+        function updateDonorLocation(data) {
+            var lat = data.latitude;
+            var lng = data.longitude;
+            var dId = data.donorId;
+            var dName = data.donorName;
+
+            if (donorMarkers[dId]) {
+                // Move existing marker
+                donorMarkers[dId].setLatLng([lat, lng]);
+            } else {
+                // Create new moving donor marker
+                donorMarkers[dId] = L.marker([lat, lng], {
+                    icon: L.icon({
+                        iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png',
+                        iconSize: [25, 41],
+                        iconAnchor: [12, 41]
+                    })
+                }).addTo(map).bindPopup("<b>Donor: " + dName + "</b><br>Driving...");
+            }
+        }
+
+        function showNotification(data) {
+            var notificationsDiv = document.getElementById('notifications');
+            var alertDiv = document.createElement('div');
+            alertDiv.className = 'notification';
+            
+            var unitsMsg = data.unitsDonated ? `(Pledged: ${data.unitsDonated} units)` : '';
+            
+            alertDiv.innerHTML = `
+                <strong>🩸 Donor Found!</strong><br>
+                ${data.donorName} (${data.donorPhone}) has <b>${data.status}</b> your emergency request! ${unitsMsg}<br>
+                <small>Progress: ${data.unitsFulfilled} / ${data.unitsNeeded} units collected.</small>
+            `;
+            notificationsDiv.prepend(alertDiv); // Add to top
+        }
+
+        // Initialize the map on page load
+        window.onload = initMap;
+    </script>
+</body>
+</html>

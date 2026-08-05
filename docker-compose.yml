@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  # The Spring Boot Application
+  app:
+    build: 
+      context: .
+      network: host
+    ports:
+      - "8081:8080" # Changed host port to 8081 to avoid conflict with local web servers
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql_db:3306/blood_matching_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=rootpassword
+      - SPRING_DATA_REDIS_HOST=redis_db
+      - SPRING_RABBITMQ_HOST=rabbitmq_db
+      - SPRING_MAIL_HOST=mailhog
+      - SPRING_MAIL_PORT=1025
+    depends_on:
+      - mysql_db
+      - redis_db
+      - rabbitmq_db
+      - mailhog
+    networks:
+      - bloodmatch_network
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: mailhog
+    ports:
+      - "1025:1025" # SMTP port
+      - "8025:8025" # Web UI port
+    networks:
+      - bloodmatch_network
+
+  # MySQL Database
+  mysql_db:
+    image: mysql:8.0
+    ports:
+      - "3310:3306" # Changed host port to 3310 to avoid conflict with local MySQL
+    environment:
+      - MYSQL_DATABASE=blood_matching_db
+      - MYSQL_ROOT_PASSWORD=rootpassword
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - bloodmatch_network
+
+  # Redis for Caching and GEO
+  redis_db:
+    image: redis:7.2-alpine
+    ports:
+      - "6380:6379"
+    networks:
+      - bloodmatch_network
+
+  # RabbitMQ for Async Messaging
+  rabbitmq_db:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - "5673:5672"   # AMQP port
+      - "15672:15672" # Management UI port
+    networks:
+      - bloodmatch_network
+
+networks:
+  bloodmatch_network:
+    driver: bridge
+
+volumes:
+  mysql_data:

@@ -1,0 +1,72 @@
+spring:
+  application:
+    name: blood-matching-system
+  
+  jwt:
+    secret: ${JWT_SECRET:00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF} //dummy
+
+  profiles:
+    active: dev
+  
+  # Mail Configuration
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}
+    port: ${SPRING_MAIL_PORT:1025}
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+  
+  # MySQL Database Configuration
+  datasource:
+    url: jdbc:mysql://localhost:3310/blood_matching_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:rootpassword}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  # JPA & Hibernate Configuration
+  jpa:
+    hibernate:
+      ddl-auto: update # Automatically creates/updates the database schema
+    show-sql: true # Prints SQL queries in the console for debugging
+    properties:
+      hibernate:
+        format_sql: true # Formats the printed SQL to be readable
+        dialect: org.hibernate.dialect.MySQLDialect
+
+  # Redis Configuration
+  data:
+    redis:
+      host: localhost
+      port: 6380
+
+  # RabbitMQ Configuration
+  rabbitmq:
+    host: localhost
+    port: 5673
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+
+# Actuator Configuration for Deployment Monitoring
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+server:
+  port: 8082
+
+# Resilience4j Configuration
+resilience4j:
+  ratelimiter:
+    instances:
+      authRateLimiter:
+        limitForPeriod: 5
+        limitRefreshPeriod: 60s
+        timeoutDuration: 0s
